@@ -1,0 +1,29 @@
+---
+- name: Install Google Authenticator PAM module
+  apt:
+    name: libpam-google-authenticator
+    state: present
+
+- name: Create Google Authenticator secrets directory
+  file:
+    path: "{{ ga_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0711'
+
+- name: Backup common-auth before modification
+  copy:
+    src: "{{ pam_file }}"
+    dest: "{{ pam_file }}.bak"
+    remote_src: true
+    force: false
+
+- name: Inject 2FA block into common-auth (with admin bypass)
+  blockinfile:
+    path: "{{ pam_file }}"
+    marker: "# {mark} GOOGLE 2FA BLOCK"
+    insertafter: "pam_deny.so"
+    block: |
+      auth    [success=1 default=ignore]      pam_succeed_if.so user = {{ admin_user }}
+      auth    required                        pam_google_authenticator.so secret={{ ga_dir }}/${USER} nullok user=root

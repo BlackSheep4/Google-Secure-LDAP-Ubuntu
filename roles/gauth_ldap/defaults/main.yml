@@ -1,0 +1,13 @@
+---
+# Google LDAP connection
+ldap_uri: "ldaps://ldap.google.com"
+ldap_search_base: "{{ domain.split('.') | map('regex_replace', '^(.+)$', 'dc=\\1') | join(',') }}"
+
+# Paths on the target system
+cert_dest_dir: "/etc/sssd/certs"
+ga_dir: "/etc/google-authenticator"
+pam_file: "/etc/pam.d/common-auth"
+nsswitch_file: "/etc/nsswitch.conf"
+
+# Token generation: set via --extra-vars "generate_token_for=jdoe"
+generate_token_for: ""

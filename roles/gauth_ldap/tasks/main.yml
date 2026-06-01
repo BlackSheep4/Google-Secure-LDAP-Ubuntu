@@ -1,0 +1,47 @@
+---
+- name: Validate required variables
+  assert:
+    that:
+      - domain is defined and domain | length > 0
+      - admin_user is defined and admin_user | length > 0
+    fail_msg: "Required variables missing. Pass -e 'domain=example.com admin_user=youruser'"
+
+- name: Validate certificate files exist locally
+  delegate_to: localhost
+  stat:
+    path: "{{ playbook_dir }}/roles/gauth_ldap/credentials/{{ item }}"
+  register: cert_check
+  loop:
+    - "{{ crt_filename }}"
+    - "{{ key_filename }}"
+  when: "'sssd' in ansible_run_tags or 'all' in ansible_run_tags"
+
+- name: Abort if certificate files are missing
+  fail:
+    msg: >
+      Certificate file not found: {{ item.item }}
+      Place your Google LDAP .crt and .key files inside
+      roles/gauth_ldap/credentials/
+  when:
+    - item is defined
+    - not item.stat.exists
+  loop: "{{ cert_check.results | default([]) }}"
+
+- import_tasks: system.yml
+  tags: system
+
+- import_tasks: ssh.yml
+  tags: ssh
+
+- import_tasks: sssd.yml
+  tags: sssd
+
+- import_tasks: pam.yml
+  tags: pam
+
+- name: Generate user token
+  import_tasks: tokens.yml
+  vars:
+    ldap_username: "{{ generate_token_for | regex_replace('@.*', '') }}"
+  when: generate_token_for | length > 0
+  tags: tokens

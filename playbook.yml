@@ -1,0 +1,30 @@
+---
+- name: Configure Google Workspace LDAP + 2FA
+  hosts: linux_servers
+  become: true
+
+  pre_tasks:
+    - name: Auto-detect certificate filenames
+      delegate_to: localhost
+      find:
+        paths: "{{ playbook_dir }}/roles/gauth_ldap/credentials"
+        patterns:
+          - "*.crt"
+          - "*.key"
+      register: found_certs
+
+    - name: Set certificate filename variables
+      set_fact:
+        crt_filename: "{{ (found_certs.files | selectattr('path', 'search', '\\.crt$') | list | first).path | basename }}"
+        key_filename: "{{ (found_certs.files | selectattr('path', 'search', '\\.key$') | list | first).path | basename }}"
+      when: found_certs.files | length >= 2
+
+    - name: Fail if certificates not found in credentials/
+      fail:
+        msg: |
+          No .crt or .key files found in roles/gauth_ldap/credentials/
+          Place your Google LDAP certificate files there before running this playbook.
+      when: found_certs.files | length < 2
+
+  roles:
+    - gauth_ldap

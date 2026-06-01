@@ -1,0 +1,24 @@
+---
+- name: Generate TOTP token for user
+  shell: |
+    echo "-1" | google-authenticator \
+      --time-based \
+      --disallow-reuse \
+      --force \
+      --rate-limit=3 \
+      --rate-time=30 \
+      --window-size=17 \
+      --secret={{ ga_dir }}/{{ ldap_username }}
+  register: token_output
+  changed_when: true
+
+- name: Set token file ownership and permissions
+  file:
+    path: "{{ ga_dir }}/{{ ldap_username }}"
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Display token setup output
+  debug:
+    msg: "{{ token_output.stdout_lines }}"

@@ -1,2 +1,5 @@
 credentials/*.crt
 credentials/*.key
+roles/gauth_ldap/credentials/*.crt
+roles/gauth_ldap/credentials/*.key
+inventory.local.ini

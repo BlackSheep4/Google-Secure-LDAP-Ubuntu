@@ -1,0 +1,114 @@
+---
+- name: Install SSSD and dependencies
+  apt:
+    name:
+      - sssd
+      - sssd-tools
+      - sssd-ldap
+      - libpam-sss
+      - libnss-sss
+      - policycoreutils
+      - apparmor-utils
+    state: present
+
+- name: Create certificate directory
+  file:
+    path: "{{ cert_dest_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Deploy LDAP client certificate
+  copy:
+    src: "{{ playbook_dir }}/roles/gauth_ldap/credentials/{{ item.src }}"
+    dest: "{{ cert_dest_dir }}/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: "{{ crt_filename }}", dest: "ldap-client.crt", mode: "0644" }
+    - { src: "{{ key_filename }}", dest: "ldap-client.key", mode: "0600" }
+  notify: restart sssd
+
+- name: Set AppArmor to complain mode for SSSD
+  command: aa-complain /usr/sbin/sssd
+  changed_when: false
+  failed_when: false
+
+- name: Create SSSD config directory
+  file:
+    path: /etc/sssd/conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Deploy SSSD configuration from template
+  template:
+    src: sssd.conf.j2
+    dest: /etc/sssd/conf.d/sssd.conf
+    owner: root
+    group: root
+    mode: '0600'
+    backup: true
+  notify: restart sssd
+
+- name: Enable mkhomedir in PAM
+  command: pam-auth-update --enable mkhomedir
+  changed_when: false
+
+- name: "nsswitch: use only files and dns for hosts"
+  lineinfile:
+    path: "{{ nsswitch_file }}"
+    regexp: '^hosts:'
+    line: 'hosts:          files dns'
+
+- name: "nsswitch: ensure sudoers uses only local files"
+  lineinfile:
+    path: "{{ nsswitch_file }}"
+    regexp: '^sudoers:'
+    line: 'sudoers:        files'
+
+- name: "nsswitch: remove nis/sss from non-auth entries"
+  lineinfile:
+    path: "{{ nsswitch_file }}"
+    regexp: "^{{ item.key }}:"
+    line: "{{ item.key }}:{{ item.value }}"
+  loop:
+    - { key: "services",  value: "       db files" }
+    - { key: "netgroup",  value: "       files" }
+    - { key: "automount", value: "      files" }
+    - { key: "protocols", value: "      db files" }
+    - { key: "ethers",    value: "         db files" }
+    - { key: "rpc",       value: "            db files" }
+
+- name: Fix FQDN in /etc/hosts
+  lineinfile:
+    path: /etc/hosts
+    regexp: '^127\.0\.1\.1'
+    line: "127.0.1.1       {{ ansible_hostname }}.{{ domain }} {{ ansible_hostname }}"
+
+- name: Flush SSSD cache files
+  shell: "rm -f /var/lib/sss/db/* /var/lib/sss/mc/* 2>/dev/null || true"
+  changed_when: false
+
+- name: Ensure SSSD cache directories exist
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  loop:
+    - /var/lib/sss/db
+    - /var/lib/sss/mc
+  notify: restart sssd
+
+- name: SSSD is enabled and running
+  systemd:
+    name: sssd
+    state: started
+    enabled: true
+    daemon_reload: true
+  ignore_errors: "{{ ansible_check_mode }}"

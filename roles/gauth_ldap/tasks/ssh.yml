@@ -1,0 +1,25 @@
+---
+- name: Install OpenSSH server
+  apt:
+    name: openssh-server
+    state: present
+
+- name: Enable KbdInteractiveAuthentication in sshd_config
+  lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^#?KbdInteractiveAuthentication'
+    line: 'KbdInteractiveAuthentication yes'
+    state: present
+  notify: restart ssh
+
+- name: OpenSSH is enabled and running
+  systemd:
+    name: ssh
+    state: started
+    enabled: true
+
+- name: Allow SSH through ufw
+  ufw:
+    rule: allow
+    name: OpenSSH
+  when: ansible_facts.packages['ufw'] is defined

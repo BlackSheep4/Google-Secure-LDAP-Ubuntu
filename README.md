@@ -1,80 +1,125 @@
 # Google Workspace LDAP — Linux Bridge & 2FA
 
-Automates the integration of Linux systems (Debian/Ubuntu) with **Google Cloud Directory (LDAP)**, with high-performance SSSD tuning and mandatory Two-Factor Authentication (2FA/TOTP) via Google Authenticator.
+Ansible role that automates the integration of Linux systems with **Google Cloud Directory (LDAP)**, with high-performance SSSD tuning and mandatory Two-Factor Authentication (2FA/TOTP) via Google Authenticator.
 
-Works with **any Google Workspace domain** — the domain is entered interactively when the script runs.
+Works with **any Google Workspace domain** — passed as a variable at runtime.
+
+> **Tested on:** Ubuntu 24.04 LTS. Behavior on other distributions or versions is unknown.
 
 ---
 
 ## Key Features
 
+- **Idempotent** — safe to run multiple times; skips anything already correctly configured.
+- **Dry-run mode** — preview every change before touching the system (`--check --diff`).
 - **Ultra-Low Latency** — SSSD tuned to skip slow recursive group lookups in Google LDAP.
 - **Anti-Lockout Logic** — PAM injection excludes the local admin from 2FA to prevent accidental lockouts.
 - **NSS Cleanup** — Sanitizes `/etc/nsswitch.conf` to prioritize local files and DNS.
 - **Centralized TOTP** — User tokens stored securely under `/etc/google-authenticator/`.
-- **Time Sync** — Installs `chrony` to keep TOTP tokens and LDAP TLS handshakes valid.
+- **Time Sync** — Installs and configures `chrony` to keep TOTP tokens and LDAP TLS handshakes valid.
 
 ---
 
 ## Prerequisites
 
-### 1. Google LDAP Certificates
+### 1. Ansible
+```bash
+pip install ansible
+# or
+brew install ansible
+```
+
+### 2. Google LDAP Certificates
 Generate a client certificate from your **Google Admin Console**:
 `Apps → LDAP → your client → Download certificate`
 
-Place both files inside the `credentials/` folder (create it if it doesn't exist):
+> See the official guide: [About the Secure LDAP service](https://knowledge.workspace.google.com/admin/apps/about-the-secure-ldap-service?hl=es-419)
+
+Place both files inside `roles/gauth_ldap/credentials/`:
 
 ```
-credentials/
+roles/gauth_ldap/credentials/
 ├── ldap-client.crt
 └── ldap-client.key
 ```
 
-> The script auto-detects any `.crt` and `.key` file inside that folder.
+> The playbook auto-detects any `.crt` and `.key` file in that folder.
 
-### 2. Run as root
-```bash
-sudo bash main.sh
-```
+### 3. SSH access to the target server
+Ansible connects over SSH. The user must have `sudo` privileges on the target machine.
 
 ---
 
 ## Usage
 
-The script is interactive and presents a menu with 5 steps:
+### Step 1 — Add your servers to the inventory
 
-### 1 — Update System & Chrony
-Updates packages and installs `chrony`. Accurate time sync is critical for TOTP and LDAP TLS.
+Edit `inventory.ini`:
+```ini
+[linux_servers]
+192.168.1.50  ansible_user=ubuntu
+server.example.com ansible_user=admin
+```
 
-### 2 — Enable OpenSSH
-Enables `KbdInteractiveAuthentication` in `sshd_config`. Required to prompt for the 2FA code on remote logins.
+### Step 2 — Preview what will change (dry-run)
+```bash
+ansible-playbook playbook.yml -i inventory.ini \
+  -e "domain=example.com admin_user=youruser" \
+  --check --diff
+```
 
-### 3 — Configure LDAP
-Installs and configures SSSD with performance optimizations:
+### Step 3 — Apply the configuration
+```bash
+ansible-playbook playbook.yml -i inventory.ini \
+  -e "domain=example.com admin_user=youruser"
+```
 
-| Setting | Effect |
-|---|---|
-| `ignore_group_members = True` | Skips downloading large member lists — eliminates login lag |
-| `enumerate = false` | Prevents listing all Google users |
-| `cache_credentials = True` | Allows offline logins |
-| `ldap_network_timeout = 3` | Fails fast if LDAP is unreachable |
+### Run only a specific step
+```bash
+# Tags: system | ssh | sssd | pam | tokens
+ansible-playbook playbook.yml -i inventory.ini \
+  -e "domain=example.com admin_user=youruser" \
+  --tags sssd
+```
 
-### 4 — Configure PAM & 2FA
-Installs `libpam-google-authenticator` and injects the 2FA rule into `/etc/pam.d/common-auth`.
-
-> The script prompts for the local admin username and **excludes it from 2FA**, so you can always recover access locally.
-
-### 5 — Generate User Token
-Creates the TOTP secret (QR code + key) for an LDAP user. Stored in `/etc/google-authenticator/<username>`.
+### Generate a 2FA token for a user
+```bash
+ansible-playbook playbook.yml -i inventory.ini \
+  -e "domain=example.com admin_user=youruser generate_token_for=jdoe" \
+  --tags tokens
+```
 
 ---
 
-## File Structure
+## Project Structure
+
+```
+gauth-ldap-bridge/
+├── playbook.yml                        # Entry point
+├── inventory.ini                       # Target server list
+└── roles/
+    └── gauth_ldap/
+        ├── defaults/main.yml           # Configurable variables
+        ├── handlers/main.yml           # Service restart logic
+        ├── templates/sssd.conf.j2      # SSSD config template (Jinja2)
+        ├── credentials/                # Place your .crt and .key here (gitignored)
+        └── tasks/
+            ├── main.yml                # Orchestrator + validation
+            ├── system.yml              # System update + chrony
+            ├── ssh.yml                 # OpenSSH configuration
+            ├── sssd.yml                # Google LDAP + SSSD
+            ├── pam.yml                 # PAM + 2FA injection
+            └── tokens.yml              # TOTP token generation
+```
+
+---
+
+## Files Created on the Target System
 
 | Path | Description |
 |---|---|
-| `credentials/` | Your Google LDAP `.crt` and `.key` files |
 | `/etc/sssd/conf.d/sssd.conf` | SSSD LDAP & performance config |
+| `/etc/sssd/certs/` | Deployed TLS client certificates |
 | `/etc/google-authenticator/` | Per-user TOTP secret keys |
 | `/etc/nsswitch.conf` | Optimized Name Service Switch config |
 | `/etc/pam.d/common-auth` | Auth pipeline (LDAP + 2FA injection) |

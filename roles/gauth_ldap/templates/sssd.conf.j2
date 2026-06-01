@@ -1,0 +1,32 @@
+[sssd]
+services = nss, pam
+domains = {{ domain }}
+
+[nss]
+filter_users = root,named,avahi,haldaemon,dbus,radiusd,news,nscd,{{ admin_user }}
+filter_groups = root,wheel,adm,systemd-journal,cdrom,{{ admin_user }}
+
+[domain/{{ domain }}]
+id_provider = ldap
+auth_provider = ldap
+ldap_uri = {{ ldap_uri }}
+ldap_search_base = {{ ldap_search_base }}
+
+ldap_tls_cert = {{ cert_dest_dir }}/ldap-client.crt
+ldap_tls_key = {{ cert_dest_dir }}/ldap-client.key
+ldap_tls_cacert = /etc/ssl/certs/ca-certificates.crt
+ldap_tls_reqcert = demand
+
+ldap_schema = rfc2307bis
+ldap_user_uuid = entryUUID
+ldap_id_use_start_tls = false
+
+ignore_group_members = True
+ldap_groups_use_matching_rule_in_chain = False
+sudo_provider = none
+offline_credentials_expiration = 0
+
+enumerate = false
+create_homedir = True
+cache_credentials = True
+ldap_network_timeout = 3
